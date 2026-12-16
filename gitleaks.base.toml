@@ -1,0 +1,8 @@
+# Generic gitleaks configuration. This repository is public, so it must not
+# contain the homelab domain, IP addresses or any other private value.
+# scripts/backup.sh appends the domain and internal IP rules at runtime.
+
+title = "github-backup"
+
+[extend]
+useDefault = true

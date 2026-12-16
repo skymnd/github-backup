@@ -1,0 +1,4 @@
+# Gitleaks fingerprints that the backup job should ignore (false positives).
+# One per line, copied from a failed run's gitleaks output in the form
+#   <commit>:<file>:<rule-id>:<line>
+# Only add entries after confirming the finding is not a real secret.

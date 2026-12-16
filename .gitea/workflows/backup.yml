@@ -1,0 +1,64 @@
+name: Backup to GitHub
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Clone and scan only, do not push to GitHub
+        type: boolean
+        default: false
+
+env:
+  # Renovate updates this version (see renovate.json). The install step checks
+  # the download against the checksums file published with that release.
+  # renovate: datasource=github-releases depName=gitleaks/gitleaks
+  GITLEAKS_VERSION: "v8.30.1"
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v7
+
+      - name: Install tools
+        run: |
+          missing=()
+          for tool in git jq curl; do
+            command -v "$tool" >/dev/null || missing+=("$tool")
+          done
+          if ((${#missing[@]} > 0)); then
+            sudo apt-get update
+            sudo apt-get install --yes "${missing[@]}"
+          fi
+
+      - name: Install gitleaks
+        run: |
+          version="${GITLEAKS_VERSION#v}"
+          base="https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}"
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          curl -fsSL -o "$archive" "$base/$archive"
+          curl -fsSL -o checksums.txt "$base/gitleaks_${version}_checksums.txt"
+          grep " ${archive}\$" checksums.txt | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" gitleaks
+          rm "$archive" checksums.txt
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Run tests
+        run: tests/run.sh
+
+      - name: Back up public repositories
+        env:
+          GITEA_URL: ${{ vars.BACKUP_GITEA_URL || github.server_url }}
+          GITEA_ORG: ${{ github.repository_owner }}
+          GITEA_READ_TOKEN: ${{ secrets.BACKUP_GITEA_READ_TOKEN }}
+          GH_USER: ${{ vars.GH_USER }}
+          GH_BACKUP_TOKEN: ${{ secrets.GH_BACKUP_TOKEN }}
+          HOMELAB_DOMAIN: ${{ vars.HOMELAB_DOMAIN }}
+          INTERNAL_IP_REGEX: ${{ vars.INTERNAL_IP_REGEX }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: scripts/backup.sh
