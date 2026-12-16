@@ -67,10 +67,15 @@ Matched values are never printed. For each finding:
   until then every run fails.
 - **A private value (domain or IP):** same, remove it from history or accept it
   via the ignore list. Accepting it publishes the value.
-- **A false positive** (for example a documentation example IP): copy the
-  `ignore with:` fingerprint from the log into `.gitleaksignore` in this repo and
-  commit it. Fingerprints are `commit:file:rule:line`, so they only match that
-  exact finding.
+- **An internal IP that is fine to publish everywhere:** add it to the
+  `[[allowlists]]` regexes in `gitleaks.base.toml`. It is then ignored in every
+  repo, file and commit, past and future. The value becomes visible in this
+  public repo.
+- **A one-off false positive, or a value in an old commit that should stay out
+  of this repo:** copy the `ignore with:` fingerprint from the log into
+  `.gitleaksignore` and commit it. Fingerprints are `commit:file:rule:line`, so
+  they only match that exact finding. A later commit that adds the same value
+  again is a new finding.
 
 ## Running locally
 

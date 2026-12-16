@@ -32,6 +32,11 @@ GITLEAKS_BIN=${GITLEAKS_BIN:-gitleaks}
 GITLEAKS_BASE_CONFIG=${GITLEAKS_BASE_CONFIG:-$REPO_ROOT/gitleaks.base.toml}
 GITLEAKS_IGNORE_PATH=${GITLEAKS_IGNORE_PATH:-$REPO_ROOT/.gitleaksignore}
 DRY_RUN=${DRY_RUN:-false}
+# Some firewalls limit how many new connections one IP may open in a short
+# time. Pause between clones and back off (10s, 20s, 40s) before retrying.
+CLONE_INTERVAL=${CLONE_INTERVAL:-2}
+CLONE_RETRY_DELAY=${CLONE_RETRY_DELAY:-10}
+CLONE_ATTEMPTS=${CLONE_ATTEMPTS:-4}
 
 # Internal IPs (RFC1918 private ranges) must not be published.
 INTERNAL_IP_REGEX='\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b'
@@ -108,7 +113,8 @@ EOF
 
 # GET a Gitea API URL and print the body. Replaced by stubs in tests.
 gitea_get() {
-  curl -fsS --retry 3 -H 'Accept: application/json' "$1"
+  curl -fsS --max-time 30 --retry 5 --retry-delay 5 --retry-all-errors \
+    -H 'Accept: application/json' "$1"
 }
 
 # Print every repo of the org as one JSON array (all pages).
@@ -151,10 +157,23 @@ run_git_auth() {
     git -c credential.helper= "$@"
 }
 
+# Clone with retries and exponential backoff. Git's own error message is left
+# in the log.
 mirror_clone() {
   local name=$1 url=$2 dest="$WORK_DIR/mirrors/$1.git"
-  rm -rf "$dest"
-  GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone --mirror --quiet "$url" "$dest"
+  local attempt max=$CLONE_ATTEMPTS delay=$CLONE_RETRY_DELAY
+  for ((attempt = 1; attempt <= max; attempt++)); do
+    rm -rf "$dest"
+    if GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone --mirror --quiet "$url" "$dest"; then
+      return 0
+    fi
+    if ((attempt < max)); then
+      log "  $name: clone attempt $attempt of $max failed, retrying in ${delay}s"
+      sleep "$delay"
+      delay=$((delay * 2))
+    fi
+  done
+  return 1
 }
 
 # Write the gitleaks config: the generic base config plus rules for the
@@ -392,6 +411,7 @@ main() {
 
   local i clone_failures=0 findings=0 scan_errors=0 rc
   for i in "${!names[@]}"; do
+    ((i == 0)) || sleep "$CLONE_INTERVAL"
     log "Cloning ${names[i]}"
     if ! mirror_clone "${names[i]}" "${urls[i]}"; then
       log "  ${names[i]}: clone failed"

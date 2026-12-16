@@ -1,8 +1,20 @@
 # Generic gitleaks configuration. This repository is public, so it must not
-# contain the homelab domain, IP addresses or any other private value.
+# contain the homelab domain or any value that isn't already public.
 # scripts/backup.sh appends the domain and internal IP rules at runtime.
 
 title = "github-backup"
 
 [extend]
 useDefault = true
+
+# Internal IP addresses that are accepted for publishing in any repo, file or
+# commit. Every value listed here becomes public in this repository.
+[[allowlists]]
+description = "Internal IPs accepted for publishing"
+targetRules = ["internal-ip"]
+regexTarget = "match"
+regexes = [
+  '''^192\.168\.1\.1$''',   # router (internet-speed tests)
+  '''^192\.168\.1\.111$''', # example LAN DNS server (internet-speed reachability check)
+  '''^172\.18\.0\.0$''',    # Docker network range (nextcloud metrics README)
+]

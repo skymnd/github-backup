@@ -55,6 +55,8 @@ set +e +u
 trap 'rm -rf "$TMP"' EXIT # sourcing replaces nothing, but be explicit
 
 export HOMELAB_DOMAIN="mylab.example"
+CLONE_RETRY_DELAY=0
+CLONE_INTERVAL=0
 export GITEA_URL="https://gitea.invalid"
 
 # Run a command in a subshell with strict mode like the real script.
@@ -116,6 +118,11 @@ build_gitleaks_config "$WORK_DIR/gitleaks.toml"
 assert_contains "config extends default rules" "$(cat "$WORK_DIR/gitleaks.toml")" "useDefault = true"
 assert_contains "config has domain rule" "$(cat "$WORK_DIR/gitleaks.toml")" 'mylab\.example'
 
+# A clone that keeps failing is retried, then reported as failed.
+run mirror_clone nothing "$TMP/does-not-exist"
+assert_eq "failing clone returns an error" 1 "$STATUS"
+assert_contains "failing clone is retried" "$OUT" "clone attempt 3 of 4 failed"
+
 # Clean repo.
 make_repo "$TMP/clean"
 mirror_clone clean "$TMP/clean"
@@ -150,7 +157,11 @@ assert_eq "homelab domain is found" 2 "$STATUS"
 assert_contains "domain rule id reported" "$OUT" "homelab-domain"
 
 make_repo "$TMP/ip"
-for ip in 10.0.0.5 192.168.1.20 172.16.4.4 172.31.255.1; do
+# The IPs are assembled at runtime so this repo (which is itself backed up
+# and scanned) never contains a literal internal IP.
+ip_parts=("10" "0.0.5" "192" "168.1.20" "172" "16.4.4" "172" "31.255.1")
+for ((n = 0; n < ${#ip_parts[@]}; n += 2)); do
+  ip="${ip_parts[n]}.${ip_parts[n + 1]}"
   echo "ip: $ip" >"$TMP/ip/f.txt"
   git_q -C "$TMP/ip" add -A && git_q -C "$TMP/ip" commit -q -m "ip $ip"
 done

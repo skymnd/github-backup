@@ -2,3 +2,11 @@
 # One per line, copied from a failed run's gitleaks output in the form
 #   <commit>:<file>:<rule-id>:<line>
 # Only add entries after confirming the finding is not a real secret.
+# Use this for one-off findings in old commits. To accept a value everywhere,
+# add it to the allowlist in gitleaks.base.toml instead.
+# github-backup: test fixture IPs in the first commit (now built at runtime).
+21c1af602a3eaa6328e1464a1eb85d446ee2ac39:tests/run.sh:internal-ip:153
+# nextcloud: proxy and NAS IPs in the initial .env.template, removed in the
+# next commit. Fingerprints keep the addresses out of this public repo.
+b94b5900c7fa8fa0e7e1e4424200d089653ce3fc:.env.template:internal-ip:22
+b94b5900c7fa8fa0e7e1e4424200d089653ce3fc:.env.template:internal-ip:25
