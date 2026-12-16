@@ -12,12 +12,9 @@
 # Environment:
 #   GITEA_URL          Base URL of Gitea, e.g. https://gitea.example.com   (required)
 #   GITEA_ORG          Organisation to back up                              (default: home)
-#   GITEA_READ_TOKEN   Optional read-only token, only needed if the instance
-#                      requires sign-in to view public repos
 #   GH_USER            GitHub account that receives the mirrors             (required to push)
 #   GH_BACKUP_TOKEN    Fine-grained PAT for that account                    (required to push)
 #   HOMELAB_DOMAIN     Domain that must never appear in published history   (required)
-#   INTERNAL_IP_REGEX  Regex for internal IPs (default: RFC1918 ranges)
 #   DRY_RUN            "true" is the same as --dry-run
 #   GITLEAKS_BIN       gitleaks binary (default: gitleaks)
 #   WORK_DIR           Scratch directory (default: a temporary directory)
@@ -36,13 +33,12 @@ GITLEAKS_BASE_CONFIG=${GITLEAKS_BASE_CONFIG:-$REPO_ROOT/gitleaks.base.toml}
 GITLEAKS_IGNORE_PATH=${GITLEAKS_IGNORE_PATH:-$REPO_ROOT/.gitleaksignore}
 DRY_RUN=${DRY_RUN:-false}
 
-# RFC1918 private ranges.
-DEFAULT_INTERNAL_IP_REGEX='\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b'
+# Internal IPs (RFC1918 private ranges) must not be published.
+INTERNAL_IP_REGEX='\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b'
 
 WORK_DIR=${WORK_DIR:-}
 OWN_WORK_DIR=
 ASKPASS=
-GITEA_AUTH_FILE=
 GH_AUTH_FILE=
 GH_BODY=
 ALL_REPOS_FILE=
@@ -97,13 +93,8 @@ EOF
   GH_BODY="$WORK_DIR/gh_body.json"
   ALL_REPOS_FILE="$WORK_DIR/gitea_repos.json"
 
-  # curl reads the Authorization headers from files so the tokens are not
+  # curl reads the Authorization header from a file so the token is not
   # visible in the process list.
-  GITEA_AUTH_FILE=
-  if [[ -n ${GITEA_READ_TOKEN:-} ]]; then
-    GITEA_AUTH_FILE="$WORK_DIR/gitea.curl"
-    (umask 077 && printf 'header = "Authorization: token %s"\n' "$GITEA_READ_TOKEN" >"$GITEA_AUTH_FILE")
-  fi
   GH_AUTH_FILE=
   if [[ -n ${GH_BACKUP_TOKEN:-} ]]; then
     GH_AUTH_FILE="$WORK_DIR/github.curl"
@@ -117,11 +108,7 @@ EOF
 
 # GET a Gitea API URL and print the body. Replaced by stubs in tests.
 gitea_get() {
-  local -a args=(-fsS --retry 3 -H 'Accept: application/json')
-  if [[ -n $GITEA_AUTH_FILE ]]; then
-    args+=(--config "$GITEA_AUTH_FILE")
-  fi
-  curl "${args[@]}" "$1"
+  curl -fsS --retry 3 -H 'Accept: application/json' "$1"
 }
 
 # Print every repo of the org as one JSON array (all pages).
@@ -167,11 +154,7 @@ run_git_auth() {
 mirror_clone() {
   local name=$1 url=$2 dest="$WORK_DIR/mirrors/$1.git"
   rm -rf "$dest"
-  if [[ -n ${GITEA_READ_TOKEN:-} ]]; then
-    run_git_auth token "$GITEA_READ_TOKEN" clone --mirror --quiet "$url" "$dest"
-  else
-    GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone --mirror --quiet "$url" "$dest"
-  fi
+  GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone --mirror --quiet "$url" "$dest"
 }
 
 # Write the gitleaks config: the generic base config plus rules for the
@@ -180,11 +163,9 @@ mirror_clone() {
 build_gitleaks_config() {
   local out=$1
   local domain=${HOMELAB_DOMAIN:-}
-  local ip_regex=${INTERNAL_IP_REGEX:-$DEFAULT_INTERNAL_IP_REGEX}
 
   [[ -n $domain ]] || die "HOMELAB_DOMAIN is required (the domain rule protects against publishing it)"
   [[ $domain =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "HOMELAB_DOMAIN contains unexpected characters"
-  [[ $ip_regex != *"'''"* ]] || die "INTERNAL_IP_REGEX must not contain '''"
   [[ -f $GITLEAKS_BASE_CONFIG ]] || die "Missing $GITLEAKS_BASE_CONFIG"
 
   local escaped=${domain//./\\.}
@@ -194,7 +175,7 @@ build_gitleaks_config() {
     printf "regex = '''(?i)%s'''\n" "$escaped"
     printf 'keywords = ["%s"]\n' "${domain,,}"
     printf '\n[[rules]]\nid = "internal-ip"\ndescription = "Internal IP address"\n'
-    printf "regex = '''%s'''\n" "$ip_regex"
+    printf "regex = '''%s'''\n" "$INTERNAL_IP_REGEX"
     printf 'keywords = ["10.", "172.", "192.168."]\n'
   } >"$out"
 }

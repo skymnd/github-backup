@@ -37,12 +37,11 @@ Gitea does not allow names starting with `GITHUB_` or `GITEA_`.
 | `GH_BACKUP_TOKEN` | Secret | GitHub fine-grained personal access token (see below). |
 | `GH_USER` | Variable | GitHub account that receives the mirrors. |
 | `HOMELAB_DOMAIN` | Variable | Domain name that must never be published, for example `example.com`. The run fails if it appears anywhere in the history. |
-| `INTERNAL_IP_REGEX` | Optional variable | Regex for internal IPs. Defaults to the RFC1918 ranges (`10/8`, `172.16/12`, `192.168/16`). |
 | `BACKUP_GITEA_URL` | Optional variable | Gitea base URL if the runner can't use the server URL of the workflow run. |
-| `BACKUP_GITEA_READ_TOKEN` | Optional secret | Gitea token with read access to the organisation and its repos. Only needed if the instance requires sign-in to view public repos. Without it, only repos visible to anonymous users are listed. |
 
-With a read token, private repos are visible too. The job still filters them
-out, and uses them only to explain unmanaged GitHub repos in the summary.
+The job reads Gitea anonymously, so it only sees repos that are public.
+Internal IPs are detected with the RFC1918 ranges (`10/8`, `172.16/12`,
+`192.168/16`).
 
 ## GitHub token
 

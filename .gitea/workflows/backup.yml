@@ -55,10 +55,8 @@ jobs:
         env:
           GITEA_URL: ${{ vars.BACKUP_GITEA_URL || github.server_url }}
           GITEA_ORG: ${{ github.repository_owner }}
-          GITEA_READ_TOKEN: ${{ secrets.BACKUP_GITEA_READ_TOKEN }}
           GH_USER: ${{ vars.GH_USER }}
           GH_BACKUP_TOKEN: ${{ secrets.GH_BACKUP_TOKEN }}
           HOMELAB_DOMAIN: ${{ vars.HOMELAB_DOMAIN }}
-          INTERNAL_IP_REGEX: ${{ vars.INTERNAL_IP_REGEX }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: scripts/backup.sh

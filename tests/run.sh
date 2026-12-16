@@ -379,9 +379,11 @@ assert_eq "no public repos fails" 1 "$STATUS"
 # Push failure of one repo is reported and exits non-zero but others still push.
 setup_org
 git init -q --bare "$TMP/github/me/good.git"
-chmod -R a-w "$TMP/github/me/good.git"
+# A pre-receive hook that rejects pushes. File permissions would not work
+# because root ignores them.
+printf '#!/bin/sh\necho rejected >&2\nexit 1\n' >"$TMP/github/me/good.git/hooks/pre-receive"
+chmod +x "$TMP/github/me/good.git/hooks/pre-receive"
 WORK_DIR="" run main
-chmod -R u+w "$TMP/github/me/good.git"
 assert_eq "push failure exits non-zero" 1 "$STATUS"
 assert_contains "failure is listed" "$OUT" "FAILED (1)"
 [[ -d $TMP/github/me/second.git ]] && pass "other repos still pushed" || fail "other repos still pushed"
