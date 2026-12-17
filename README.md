@@ -10,8 +10,13 @@ Each run:
    empty repositories are skipped.
 2. Mirror-clones every repository and scans the full history (all branches and
    tags, including deleted files) with [gitleaks](https://github.com/gitleaks/gitleaks).
-   Besides gitleaks' default secret rules, it flags the homelab domain and
-   internal IP addresses (RFC1918), because the GitHub copies are public.
+   Besides gitleaks' default secret rules, it flags the homelab domain,
+   internal IP addresses (RFC1918) and Gmail addresses, because the GitHub
+   copies are public. A separate check fails on any commit whose author or
+   committer email is a Gmail address, since gitleaks doesn't scan commit
+   metadata. To fix those, rewrite the commits with `git filter-repo --mailmap`
+   and turn on **Hide email address** in your Gitea profile so web UI merges use
+   a noreply address.
 3. If **any** repo has a finding or cannot be cloned, the run fails and
    **nothing is pushed**.
 4. Otherwise it creates missing GitHub repositories and force-pushes branches

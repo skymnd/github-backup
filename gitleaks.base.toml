@@ -7,6 +7,15 @@ title = "github-backup"
 [extend]
 useDefault = true
 
+# Personal Gmail addresses in file contents. Commit author and committer
+# emails are checked separately by scripts/backup.sh (check_commit_emails),
+# because gitleaks does not scan commit metadata.
+[[rules]]
+id = "gmail-address"
+description = "Gmail address"
+regex = '''(?i)\b[a-z0-9._%+-]+@(?:gmail|googlemail)\.com\b'''
+keywords = ["@gmail.com", "@googlemail.com"]
+
 # Internal IP addresses that are accepted for publishing in any repo, file or
 # commit. Every value listed here becomes public in this repository.
 [[allowlists]]

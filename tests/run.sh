@@ -205,6 +205,52 @@ printf '%s\n' "$fingerprint" >"$TMP/ignore"
 GITLEAKS_IGNORE_PATH="$TMP/ignore" run scan_repo branchy
 assert_eq ".gitleaksignore fingerprint is honoured" 0 "$STATUS"
 
+# Gmail addresses. Built at runtime so this repo never contains one.
+GMAIL_ADDR="someone.test@$(printf 'g%s' mail).com"
+
+make_repo "$TMP/gmail-content"
+echo "contact: $GMAIL_ADDR" >"$TMP/gmail-content/README.md"
+git_q -C "$TMP/gmail-content" add -A && git_q -C "$TMP/gmail-content" commit -q -m contact
+mirror_clone gmail-content "$TMP/gmail-content"
+run scan_repo gmail-content
+assert_eq "Gmail address in file content is found" 2 "$STATUS"
+assert_contains "gmail rule id reported" "$OUT" "gmail-address"
+assert_not_contains "Gmail address not printed (content)" "$OUT" "$GMAIL_ADDR"
+
+make_repo "$TMP/gmail-author"
+echo change >>"$TMP/gmail-author/README.md"
+git -c user.name=t -c user.email="$GMAIL_ADDR" -c commit.gpgsign=false -C "$TMP/gmail-author" commit -qam "by gmail"
+mirror_clone gmail-author "$TMP/gmail-author"
+run check_commit_emails gmail-author
+assert_eq "Gmail author email is found" 2 "$STATUS"
+assert_contains "names author and committer" "$OUT" "Gmail author and committer email in commit"
+assert_not_contains "Gmail address not printed (metadata)" "$OUT" "$GMAIL_ADDR"
+run scan_repo gmail-author
+assert_eq "gitleaks alone misses the author email" 0 "$STATUS"
+
+make_repo "$TMP/gmail-committer"
+echo change >>"$TMP/gmail-committer/README.md"
+git_q -C "$TMP/gmail-committer" add -A
+GIT_COMMITTER_EMAIL="$GMAIL_ADDR" git_q -C "$TMP/gmail-committer" commit -q -m "web merge"
+mirror_clone gmail-committer "$TMP/gmail-committer"
+run check_commit_emails gmail-committer
+assert_eq "Gmail committer email is found" 2 "$STATUS"
+assert_contains "names committer only" "$OUT" "Gmail committer email in commit"
+
+run check_commit_emails clean
+assert_eq "noreply emails pass" 0 "$STATUS"
+
+# Gmail email only on a pull request ref is never published, so it passes.
+make_repo "$TMP/gmail-pr"
+git_q -C "$TMP/gmail-pr" checkout -q -b pr
+echo pr >"$TMP/gmail-pr/pr.txt" && git_q -C "$TMP/gmail-pr" add -A
+GIT_AUTHOR_EMAIL="$GMAIL_ADDR" git_q -C "$TMP/gmail-pr" commit -q -m pr
+git_q -C "$TMP/gmail-pr" update-ref refs/pull/3/head HEAD
+git_q -C "$TMP/gmail-pr" checkout -q main && git_q -C "$TMP/gmail-pr" branch -q -D pr
+mirror_clone gmail-pr "$TMP/gmail-pr"
+run check_commit_emails gmail-pr
+assert_eq "Gmail email on refs/pull only passes" 0 "$STATUS"
+
 # Config validation.
 HOMELAB_DOMAIN="" run build_gitleaks_config "$TMP/x.toml"
 assert_eq "empty HOMELAB_DOMAIN fails" 1 "$STATUS"
@@ -367,6 +413,15 @@ WORK_DIR="" run main
 assert_eq "scan finding fails the run" 1 "$STATUS"
 assert_contains "failure names the leaky repo" "$OUT" "second:"
 assert_eq "nothing is pushed on a finding" 0 "$(find "$TMP/github/me" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
+
+# A Gmail commit email blocks everything too.
+setup_org
+echo more >>"$TMP/src/second/README.md"
+GIT_COMMITTER_EMAIL="someone.test@$(printf 'g%s' mail).com" git_q -C "$TMP/src/second" commit -qam merge
+WORK_DIR="" run main
+assert_eq "Gmail commit email fails the run" 1 "$STATUS"
+assert_contains "email failure names the repo" "$OUT" "second: Gmail committer email"
+assert_eq "nothing is pushed on a Gmail email" 0 "$(find "$TMP/github/me" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
 
 # Clone failure blocks everything.
 setup_org

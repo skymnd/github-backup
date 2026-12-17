@@ -233,6 +233,25 @@ scan_repo() {
   esac
 }
 
+# Fail if any commit on a branch or tag has a Gmail author or committer
+# address. gitleaks only scans contents, and GitHub rejects pushes that expose
+# a private email. Returns 0 (clean) or 2 (findings). The address itself is
+# not printed.
+check_commit_emails() {
+  local name=$1 dir="$WORK_DIR/mirrors/$1.git" hits
+  hits=$(git -C "$dir" log --branches --tags --format='%h%x09%ae%x09%ce' |
+    awk -F '\t' -v repo="$name" '
+      function bad(e) { return tolower(e) ~ /@(gmail|googlemail)\.com$/ }
+      bad($2) || bad($3) {
+        f = bad($2) && bad($3) ? "author and committer" : (bad($2) ? "author" : "committer")
+        printf "  %s: Gmail %s email in commit %s\n", repo, f, $1
+      }')
+  [[ -z $hits ]] && return 0
+  printf '%s\n' "$hits" >&2
+  log "  $name: rewrite these commits (git filter-repo --mailmap) before they can be published"
+  return 2
+}
+
 # ---------------------------------------------------------------------------
 # GitHub
 # ---------------------------------------------------------------------------
@@ -420,15 +439,19 @@ main() {
   done
   ((clone_failures == 0)) || die "$clone_failures repo(s) could not be cloned. Nothing was pushed."
 
-  log "Scanning full history for secrets, the homelab domain and internal IPs ..."
+  log "Scanning full history for secrets, the homelab domain, internal IPs and Gmail addresses ..."
+  # Content findings (gitleaks) and commit email findings both block the push.
+  local email_rc
   for i in "${!names[@]}"; do
     rc=0
     scan_repo "${names[i]}" || rc=$?
-    case $rc in
-      0) ;;
-      2) findings=$((findings + 1)) ;;
-      *) scan_errors=$((scan_errors + 1)) ;;
-    esac
+    email_rc=0
+    check_commit_emails "${names[i]}" || email_rc=$?
+    if ((rc == 2 || (rc == 0 && email_rc == 2))); then
+      findings=$((findings + 1))
+    elif ((rc != 0)); then
+      scan_errors=$((scan_errors + 1))
+    fi
   done
   if ((findings > 0 || scan_errors > 0)); then
     die "Scan failed ($findings repo(s) with findings, $scan_errors scan error(s)). Nothing was pushed."
